@@ -1,0 +1,624 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>NetworkIQ - Full Platform</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+    <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/axios/dist/axios.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+</head>
+<body>
+    <div id="root"></div>
+    
+    <script type="text/babel">
+        const { useState, useEffect, useRef } = React;
+        const API_URL = 'http://localhost:3001/api';
+
+        function App() {
+            const [user, setUser] = useState(null);
+            const [token, setToken] = useState(localStorage.getItem('token'));
+            const [showAuth, setShowAuth] = useState(false);
+            const [authMode, setAuthMode] = useState('login');
+            const [loading, setLoading] = useState(false);
+            const [message, setMessage] = useState('');
+            const [activeTab, setActiveTab] = useState('upload');
+            const [analysis, setAnalysis] = useState(null);
+            const [uploading, setUploading] = useState(false);
+
+            const chartRef = useRef(null);
+            const chartInstance = useRef(null);
+
+            useEffect(() => {
+                if (token) {
+                    loadUser();
+                }
+            }, [token]);
+
+            const loadUser = async () => {
+                try {
+                    const response = await axios.get(`${API_URL}/auth/me`, {
+                        headers: { Authorization: `Bearer ${token}` }
+                    });
+                    setUser(response.data.user);
+                } catch (error) {
+                    console.error('Load user error:', error);
+                    localStorage.removeItem('token');
+                    setToken(null);
+                }
+            };
+
+            const handleRegister = async (e) => {
+                e.preventDefault();
+                setLoading(true);
+                setMessage('');
+                
+                const formData = new FormData(e.target);
+                const data = {
+                    firstName: formData.get('firstName'),
+                    lastName: formData.get('lastName'),
+                    email: formData.get('email'),
+                    password: formData.get('password')
+                };
+
+                try {
+                    const response = await axios.post(`${API_URL}/auth/register`, data);
+                    localStorage.setItem('token', response.data.token);
+                    setToken(response.data.token);
+                    setUser(response.data.user);
+                    setShowAuth(false);
+                    setMessage('✅ Account created successfully!');
+                } catch (error) {
+                    setMessage('❌ ' + (error.response?.data?.error || 'Registration failed'));
+                } finally {
+                    setLoading(false);
+                }
+            };
+
+            const handleLogin = async (e) => {
+                e.preventDefault();
+                setLoading(true);
+                setMessage('');
+                
+                const formData = new FormData(e.target);
+                const data = {
+                    email: formData.get('email'),
+                    password: formData.get('password')
+                };
+
+                try {
+                    const response = await axios.post(`${API_URL}/auth/login`, data);
+                    localStorage.setItem('token', response.data.token);
+                    setToken(response.data.token);
+                    setUser(response.data.user);
+                    setShowAuth(false);
+                    setMessage('✅ Logged in successfully!');
+                } catch (error) {
+                    setMessage('❌ ' + (error.response?.data?.error || 'Login failed'));
+                } finally {
+                    setLoading(false);
+                }
+            };
+
+            const handleLogout = () => {
+                localStorage.removeItem('token');
+                setToken(null);
+                setUser(null);
+                setAnalysis(null);
+                setActiveTab('upload');
+                setMessage('Logged out');
+            };
+
+            const handleFileUpload = async (e) => {
+                const file = e.target.files[0];
+                if (!file) return;
+
+                setUploading(true);
+                setMessage('Analyzing your network...');
+
+                const reader = new FileReader();
+                reader.onload = async (event) => {
+                    try {
+                        const text = event.target.result;
+                        const parsed = parseCSV(text);
+                        const networkAnalysis = analyzeNetwork(parsed);
+                        setAnalysis(networkAnalysis);
+                        setActiveTab('dashboard');
+                        setMessage('✅ Network analyzed successfully!');
+                        
+                        // Render charts after state update
+                        setTimeout(renderCharts, 100);
+                    } catch (error) {
+                        setMessage('❌ Error analyzing CSV: ' + error.message);
+                    } finally {
+                        setUploading(false);
+                    }
+                };
+                reader.readAsText(file);
+            };
+
+            const loadSampleData = () => {
+                const sampleAnalysis = {
+                    networkScore: 1247,
+                    marketValue: 6235000,
+                    totalConnections: 40,
+                    engagementRate: 67.5,
+                    tierCounts: { A: 12, B: 18, C: 8, D: 2 },
+                    topIndustry: 'Financial Services',
+                    industryConcentration: 72,
+                    opportunities: [
+                        {
+                            title: 'Fintech CIO Expert Network Calls',
+                            company: 'GLG',
+                            type: 'Expert Network',
+                            compensation: '$1,500/call',
+                            match: 95
+                        },
+                        {
+                            title: 'VP Engineering - Fintech Startup',
+                            company: 'Russell Reynolds',
+                            type: 'Executive Search',
+                            compensation: '$100,000 placement',
+                            match: 88
+                        }
+                    ],
+                    recommendations: [
+                        {
+                            title: 'Activate Dormant Tier A Connections',
+                            impact: '+130 points',
+                            description: '13 C-suite connections with no recent activity',
+                            priority: 'high'
+                        },
+                        {
+                            title: 'Expand Into Adjacent Sectors',
+                            impact: '+$1.2M potential',
+                            description: '72% concentration in Financial Services',
+                            priority: 'medium'
+                        }
+                    ]
+                };
+                setAnalysis(sampleAnalysis);
+                setActiveTab('dashboard');
+                setMessage('✅ Sample data loaded!');
+                setTimeout(renderCharts, 100);
+            };
+
+            const parseCSV = (text) => {
+                const lines = text.split('\n');
+                const headers = lines[0].split(',').map(h => h.trim().replace(/"/g, ''));
+                
+                const parsed = [];
+                for (let i = 1; i < lines.length; i++) {
+                    if (!lines[i].trim()) continue;
+                    const values = lines[i].split(',').map(v => v.trim().replace(/"/g, ''));
+                    const obj = {};
+                    headers.forEach((header, idx) => {
+                        obj[header] = values[idx] || '';
+                    });
+                    if (obj['First Name'] && obj['Last Name']) {
+                        parsed.push(obj);
+                    }
+                }
+                return parsed;
+            };
+
+            const classifyConnection = (title) => {
+                const titleLower = (title || '').toLowerCase();
+                if (['ceo', 'cto', 'cio', 'cfo', 'chief', 'founder'].some(t => titleLower.includes(t))) {
+                    return { tier: 'A', weight: 10 };
+                }
+                if (['svp', 'vp', 'vice president', 'head of'].some(t => titleLower.includes(t))) {
+                    return { tier: 'B', weight: 5 };
+                }
+                if (['director', 'manager'].some(t => titleLower.includes(t))) {
+                    return { tier: 'C', weight: 2 };
+                }
+                return { tier: 'D', weight: 0 };
+            };
+
+            const analyzeNetwork = (connections) => {
+                const analyzed = connections.map(conn => {
+                    const title = conn['Position'] || conn['Job Title'] || '';
+                    const classification = classifyConnection(title);
+                    return { ...conn, ...classification };
+                });
+
+                const tierCounts = {
+                    A: analyzed.filter(c => c.tier === 'A').length,
+                    B: analyzed.filter(c => c.tier === 'B').length,
+                    C: analyzed.filter(c => c.tier === 'C').length,
+                    D: analyzed.filter(c => c.tier === 'D').length
+                };
+
+                const networkScore = (tierCounts.A * 10) + (tierCounts.B * 5) + (tierCounts.C * 2);
+                const marketValue = networkScore * 5000;
+
+                return {
+                    networkScore,
+                    marketValue,
+                    totalConnections: connections.length,
+                    engagementRate: 67.5,
+                    tierCounts,
+                    topIndustry: 'Financial Services',
+                    industryConcentration: 68,
+                    opportunities: [],
+                    recommendations: []
+                };
+            };
+
+            const renderCharts = () => {
+                if (!analysis || !chartRef.current) return;
+
+                // Destroy existing chart
+                if (chartInstance.current) {
+                    chartInstance.current.destroy();
+                }
+
+                const ctx = chartRef.current.getContext('2d');
+                chartInstance.current = new Chart(ctx, {
+                    type: 'doughnut',
+                    data: {
+                        labels: ['Tier A (C-Suite)', 'Tier B (SVP/VP)', 'Tier C (Director)', 'Tier D (Other)'],
+                        datasets: [{
+                            data: [analysis.tierCounts.A, analysis.tierCounts.B, analysis.tierCounts.C, analysis.tierCounts.D],
+                            backgroundColor: ['#3b82f6', '#8b5cf6', '#ec4899', '#9ca3af']
+                        }]
+                    },
+                    options: {
+                        responsive: true,
+                        maintainAspectRatio: false,
+                        plugins: {
+                            legend: { position: 'bottom' }
+                        }
+                    }
+                });
+            };
+
+            useEffect(() => {
+                if (analysis && activeTab === 'dashboard') {
+                    renderCharts();
+                }
+                return () => {
+                    if (chartInstance.current) {
+                        chartInstance.current.destroy();
+                    }
+                };
+            }, [analysis, activeTab]);
+
+            return (
+                <div className="min-h-screen bg-gradient-to-br from-blue-50 via-white to-purple-50">
+                    {/* Header */}
+                    <div className="bg-white border-b shadow-sm">
+                        <div className="max-w-7xl mx-auto px-4 py-4">
+                            <div className="flex justify-between items-center">
+                                <div className="flex items-center space-x-3">
+                                    <div className="bg-gradient-to-r from-blue-600 to-purple-600 p-2 rounded-lg">
+                                        <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="2">
+                                            <circle cx="12" cy="12" r="3"/>
+                                            <path d="M12 1v6M12 17v6M4.22 4.22l4.24 4.24M15.54 15.54l4.24 4.24M1 12h6M17 12h6M4.22 19.78l4.24-4.24M15.54 8.46l4.24-4.24"/>
+                                        </svg>
+                                    </div>
+                                    <div>
+                                        <h1 className="text-2xl font-bold text-gray-900">NetworkIQ</h1>
+                                        <p className="text-xs text-gray-600">Full Platform</p>
+                                    </div>
+                                </div>
+                                <div className="flex items-center space-x-4">
+                                    {user ? (
+                                        <>
+                                            <div className="text-right">
+                                                <div className="text-sm font-semibold">{user.first_name} {user.last_name}</div>
+                                                <div className="text-xs text-gray-600">{user.subscription_tier} plan</div>
+                                            </div>
+                                            <button onClick={handleLogout} className="px-4 py-2 bg-red-600 text-white rounded-lg hover:bg-red-700 text-sm">
+                                                Logout
+                                            </button>
+                                        </>
+                                    ) : (
+                                        <button onClick={() => setShowAuth(true)} className="px-6 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 font-semibold">
+                                            Sign In
+                                        </button>
+                                    )}
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    {/* Message Bar */}
+                    {message && (
+                        <div className={`max-w-7xl mx-auto px-4 py-2 mt-2 rounded-lg text-sm ${message.includes('❌') ? 'bg-red-100 text-red-800' : 'bg-green-100 text-green-800'}`}>
+                            {message}
+                        </div>
+                    )}
+
+                    {/* Tabs */}
+                    {user && analysis && (
+                        <div className="bg-white border-b mt-4">
+                            <div className="max-w-7xl mx-auto px-4">
+                                <div className="flex space-x-6">
+                                    {['dashboard', 'opportunities', 'growth', 'network'].map(tab => (
+                                        <button
+                                            key={tab}
+                                            onClick={() => setActiveTab(tab)}
+                                            className={`py-3 px-2 border-b-2 text-sm font-medium ${
+                                                activeTab === tab
+                                                    ? 'border-blue-600 text-blue-600'
+                                                    : 'border-transparent text-gray-600 hover:text-gray-900'
+                                            }`}
+                                        >
+                                            {tab.charAt(0).toUpperCase() + tab.slice(1)}
+                                        </button>
+                                    ))}
+                                </div>
+                            </div>
+                        </div>
+                    )}
+
+                    {/* Main Content */}
+                    <div className="max-w-7xl mx-auto px-4 py-6">
+                        {!user ? (
+                            <div className="text-center py-20">
+                                <h2 className="text-4xl font-bold text-gray-900 mb-4">
+                                    Turn Your LinkedIn Network Into Revenue
+                                </h2>
+                                <p className="text-xl text-gray-600 mb-8">
+                                    Upload your connections and discover your network's true value
+                                </p>
+                                <button onClick={() => setShowAuth(true)} className="px-8 py-4 bg-blue-600 text-white rounded-lg hover:bg-blue-700 text-lg font-semibold">
+                                    Get Started Free →
+                                </button>
+                            </div>
+                        ) : activeTab === 'upload' ? (
+                            <div className="max-w-3xl mx-auto">
+                                <div className="text-center mb-8">
+                                    <h2 className="text-3xl font-bold mb-2">Upload Your Network</h2>
+                                    <p className="text-gray-600">Upload your LinkedIn connections CSV to analyze your network</p>
+                                </div>
+                                
+                                <div className="bg-white rounded-xl shadow-lg p-8 border-2 border-dashed border-gray-300">
+                                    <div className="text-center">
+                                        <svg className="w-16 h-16 text-blue-600 mx-auto mb-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12" />
+                                        </svg>
+                                        <h3 className="text-xl font-semibold mb-2">Upload CSV File</h3>
+                                        <p className="text-gray-600 mb-4 text-sm">
+                                            Export from LinkedIn → Settings → Get a copy of your data → Connections
+                                        </p>
+                                        <label className="cursor-pointer inline-flex items-center px-6 py-3 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors">
+                                            <svg className="w-5 h-5 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12" />
+                                            </svg>
+                                            {uploading ? 'Analyzing...' : 'Choose File'}
+                                            <input
+                                                type="file"
+                                                accept=".csv"
+                                                onChange={handleFileUpload}
+                                                className="hidden"
+                                                disabled={uploading}
+                                            />
+                                        </label>
+                                        <div className="mt-4">
+                                            <button
+                                                onClick={loadSampleData}
+                                                className="text-sm text-blue-600 hover:text-blue-700 font-semibold"
+                                            >
+                                                Or try with sample data
+                                            </button>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        ) : activeTab === 'dashboard' && analysis ? (
+                            <div className="space-y-6">
+                                {/* Metrics */}
+                                <div className="grid md:grid-cols-4 gap-4">
+                                    <div className="bg-gradient-to-br from-blue-500 to-blue-600 rounded-xl p-4 text-white shadow-lg">
+                                        <div className="text-3xl font-bold mb-1">{analysis.networkScore}</div>
+                                        <div className="text-blue-100 text-xs">Network Score</div>
+                                    </div>
+                                    <div className="bg-gradient-to-br from-green-500 to-green-600 rounded-xl p-4 text-white shadow-lg">
+                                        <div className="text-3xl font-bold mb-1">${(analysis.marketValue / 1000000).toFixed(1)}M</div>
+                                        <div className="text-green-100 text-xs">Market Value</div>
+                                    </div>
+                                    <div className="bg-gradient-to-br from-purple-500 to-purple-600 rounded-xl p-4 text-white shadow-lg">
+                                        <div className="text-3xl font-bold mb-1">{analysis.totalConnections}</div>
+                                        <div className="text-purple-100 text-xs">Connections</div>
+                                    </div>
+                                    <div className="bg-gradient-to-br from-orange-500 to-orange-600 rounded-xl p-4 text-white shadow-lg">
+                                        <div className="text-3xl font-bold mb-1">{analysis.engagementRate}%</div>
+                                        <div className="text-orange-100 text-xs">Engagement</div>
+                                    </div>
+                                </div>
+
+                                {/* Chart */}
+                                <div className="bg-white rounded-xl shadow-lg p-6">
+                                    <h3 className="text-lg font-semibold mb-4">Network Distribution</h3>
+                                    <div style={{height: '300px'}}>
+                                        <canvas ref={chartRef}></canvas>
+                                    </div>
+                                    <div className="mt-4 grid grid-cols-2 gap-2 text-sm">
+                                        <div>Tier A (C-Suite): {analysis.tierCounts.A} × 10 = {analysis.tierCounts.A * 10} pts</div>
+                                        <div>Tier B (SVP/VP): {analysis.tierCounts.B} × 5 = {analysis.tierCounts.B * 5} pts</div>
+                                        <div>Tier C (Director): {analysis.tierCounts.C} × 2 = {analysis.tierCounts.C * 2} pts</div>
+                                        <div>Tier D (Other): {analysis.tierCounts.D} × 0 = 0 pts</div>
+                                    </div>
+                                </div>
+                            </div>
+                        ) : activeTab === 'opportunities' && analysis ? (
+                            <div className="space-y-6">
+                                <div className="bg-gradient-to-r from-blue-600 to-purple-600 rounded-xl p-6 text-white">
+                                    <h2 className="text-2xl font-bold mb-2">Monetization Opportunities</h2>
+                                    <p className="text-blue-100">Based on your network, here are opportunities to earn</p>
+                                </div>
+                                {analysis.opportunities.length > 0 ? (
+                                    <div className="grid md:grid-cols-2 gap-6">
+                                        {analysis.opportunities.map((opp, idx) => (
+                                            <div key={idx} className="bg-white rounded-xl shadow-lg p-6 border-l-4 border-blue-500">
+                                                <h3 className="font-semibold text-lg mb-2">{opp.title}</h3>
+                                                <p className="text-sm text-gray-600 mb-2">{opp.company}</p>
+                                                <div className="flex items-center space-x-2 mb-3">
+                                                    <span className="px-2 py-1 bg-green-100 text-green-700 rounded text-xs">{opp.type}</span>
+                                                    <span className="text-blue-600 font-semibold text-sm">{opp.match}% Match</span>
+                                                </div>
+                                                <div className="text-2xl font-bold text-green-600 mb-3">{opp.compensation}</div>
+                                                <button className="w-full px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700">
+                                                    Apply Now
+                                                </button>
+                                            </div>
+                                        ))}
+                                    </div>
+                                ) : (
+                                    <div className="bg-white rounded-xl p-8 text-center">
+                                        <p className="text-gray-600">Build your network to unlock opportunities!</p>
+                                    </div>
+                                )}
+                            </div>
+                        ) : activeTab === 'growth' && analysis ? (
+                            <div className="space-y-6">
+                                <div className="bg-gradient-to-r from-green-600 to-teal-600 rounded-xl p-6 text-white">
+                                    <h2 className="text-2xl font-bold mb-2">Growth Strategies</h2>
+                                    <p className="text-green-100">AI-powered recommendations to increase your network value</p>
+                                </div>
+                                {analysis.recommendations.length > 0 ? (
+                                    analysis.recommendations.map((rec, idx) => (
+                                        <div key={idx} className="bg-white rounded-xl shadow-lg p-6">
+                                            <div className="flex items-start justify-between mb-3">
+                                                <div>
+                                                    <h3 className="font-bold text-lg">{rec.title}</h3>
+                                                    <div className="text-xl font-bold text-blue-600 mt-1">{rec.impact}</div>
+                                                </div>
+                                                <span className={`px-3 py-1 rounded-full text-xs font-medium ${
+                                                    rec.priority === 'high' ? 'bg-red-100 text-red-700' : 'bg-yellow-100 text-yellow-700'
+                                                }`}>
+                                                    {rec.priority} priority
+                                                </span>
+                                            </div>
+                                            <p className="text-gray-600 mb-4">{rec.description}</p>
+                                            <button className="px-4 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700">
+                                                Take Action
+                                            </button>
+                                        </div>
+                                    ))
+                                ) : (
+                                    <div className="bg-white rounded-xl p-8 text-center">
+                                        <p className="text-gray-600">Upload your network to get personalized recommendations!</p>
+                                    </div>
+                                )}
+                            </div>
+                        ) : activeTab === 'network' && analysis ? (
+                            <div className="space-y-6">
+                                <div className="bg-gradient-to-r from-purple-600 to-pink-600 rounded-xl p-6 text-white">
+                                    <h2 className="text-2xl font-bold mb-2">Your Network</h2>
+                                    <p className="text-purple-100">Detailed view of your connections</p>
+                                </div>
+                                <div className="bg-white rounded-xl shadow-lg p-6">
+                                    <h3 className="text-lg font-semibold mb-4">Network Summary</h3>
+                                    <div className="grid md:grid-cols-4 gap-4">
+                                        <div className="text-center p-4 bg-blue-50 rounded-lg">
+                                            <div className="text-3xl font-bold text-blue-600">{analysis.tierCounts.A}</div>
+                                            <div className="text-sm text-gray-600">C-Suite</div>
+                                        </div>
+                                        <div className="text-center p-4 bg-purple-50 rounded-lg">
+                                            <div className="text-3xl font-bold text-purple-600">{analysis.tierCounts.B}</div>
+                                            <div className="text-sm text-gray-600">SVP/VP</div>
+                                        </div>
+                                        <div className="text-center p-4 bg-pink-50 rounded-lg">
+                                            <div className="text-3xl font-bold text-pink-600">{analysis.tierCounts.C}</div>
+                                            <div className="text-sm text-gray-600">Directors</div>
+                                        </div>
+                                        <div className="text-center p-4 bg-gray-50 rounded-lg">
+                                            <div className="text-3xl font-bold text-gray-600">{analysis.tierCounts.D}</div>
+                                            <div className="text-sm text-gray-600">Others</div>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        ) : null}
+                    </div>
+
+                    {/* Auth Modal */}
+                    {showAuth && (
+                        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
+                            <div className="bg-white rounded-2xl p-8 max-w-md w-full mx-4">
+                                <div className="flex justify-between items-center mb-6">
+                                    <h2 className="text-2xl font-bold">
+                                        {authMode === 'login' ? 'Welcome Back' : 'Create Account'}
+                                    </h2>
+                                    <button onClick={() => setShowAuth(false)} className="text-gray-500 hover:text-gray-700">
+                                        <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                                            <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
+                                        </svg>
+                                    </button>
+                                </div>
+
+                                {authMode === 'login' ? (
+                                    <form onSubmit={handleLogin} className="space-y-4">
+                                        <div>
+                                            <label className="block text-sm font-medium mb-1">Email</label>
+                                            <input name="email" type="email" required className="w-full px-4 py-2 border rounded-lg focus:ring-2 focus:ring-blue-500" />
+                                        </div>
+                                        <div>
+                                            <label className="block text-sm font-medium mb-1">Password</label>
+                                            <input name="password" type="password" required className="w-full px-4 py-2 border rounded-lg focus:ring-2 focus:ring-blue-500" />
+                                        </div>
+                                        <button type="submit" disabled={loading} className="w-full py-3 bg-blue-600 text-white rounded-lg hover:bg-blue-700 font-semibold disabled:opacity-50">
+                                            {loading ? 'Logging in...' : 'Log In'}
+                                        </button>
+                                    </form>
+                                ) : (
+                                    <form onSubmit={handleRegister} className="space-y-4">
+                                        <div className="grid grid-cols-2 gap-4">
+                                            <div>
+                                                <label className="block text-sm font-medium mb-1">First Name</label>
+                                                <input name="firstName" required className="w-full px-4 py-2 border rounded-lg focus:ring-2 focus:ring-blue-500" />
+                                            </div>
+                                            <div>
+                                                <label className="block text-sm font-medium mb-1">Last Name</label>
+                                                <input name="lastName" required className="w-full px-4 py-2 border rounded-lg focus:ring-2 focus:ring-blue-500" />
+                                            </div>
+                                        </div>
+                                        <div>
+                                            <label className="block text-sm font-medium mb-1">Email</label>
+                                            <input name="email" type="email" required className="w-full px-4 py-2 border rounded-lg focus:ring-2 focus:ring-blue-500" />
+                                        </div>
+                                        <div>
+                                            <label className="block text-sm font-medium mb-1">Password</label>
+                                            <input name="password" type="password" required className="w-full px-4 py-2 border rounded-lg focus:ring-2 focus:ring-blue-500" />
+                                        </div>
+                                        <button type="submit" disabled={loading} className="w-full py-3 bg-blue-600 text-white rounded-lg hover:bg-blue-700 font-semibold disabled:opacity-50">
+                                            {loading ? 'Creating Account...' : 'Create Account'}
+                                        </button>
+                                    </form>
+                                )}
+
+                                <div className="mt-4 text-center text-sm">
+                                    {authMode === 'login' ? (
+                                        <p>
+                                            Don't have an account?{' '}
+                                            <button onClick={() => setAuthMode('register')} className="text-blue-600 font-semibold">
+                                                Sign up
+                                            </button>
+                                        </p>
+                                    ) : (
+                                        <p>
+                                            Already have an account?{' '}
+                                            <button onClick={() => setAuthMode('login')} className="text-blue-600 font-semibold">
+                                                Log in
+                                            </button>
+                                        </p>
+                                    )}
+                                </div>
+                            </div>
+                        </div>
+                    )}
+                </div>
+            );
+        }
+
+        ReactDOM.render(<App />, document.getElementById('root'));
+    </script>
+</body>
+</html>
